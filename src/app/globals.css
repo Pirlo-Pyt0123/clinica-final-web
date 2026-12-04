@@ -67,3 +67,22 @@ body {
   background: var(--bg);
   color: var(--text);
 }
+
+/* Lets a page mark a section with id="print-area" and export just that
+   section as a PDF via the browser's native print-to-PDF dialog, with no
+   extra dependency. Everything else is hidden only while printing. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+  #print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+}
