@@ -123,6 +123,28 @@ export interface Charge {
   created_at: string;
 }
 
+export interface IncomeRow {
+  day: string;
+  payment_method: string;
+  income: number;
+}
+
+export interface ExpenseRow {
+  day: string;
+  product: string;
+  quantity: number;
+  unit_price: number;
+  expense: number;
+}
+
+export interface PeriodBalance {
+  from_date: string;
+  to_date: string;
+  income: number;
+  expenses: number;
+  balance: number;
+}
+
 export interface Payment {
   id: string;
   payment_method: string;
