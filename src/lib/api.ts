@@ -13,6 +13,21 @@ export function clearToken() {
   localStorage.removeItem("token");
 }
 
+export type Role = "admin" | "doctor" | "front_desk";
+
+export function getRole(): Role | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("role") as Role | null;
+}
+
+export function setRole(role: Role) {
+  localStorage.setItem("role", role);
+}
+
+export function clearRole() {
+  localStorage.removeItem("role");
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
@@ -61,4 +76,7 @@ export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, data?: unknown) =>
     request<T>(path, { method: "POST", body: data ? JSON.stringify(data) : undefined }),
+  put: <T>(path: string, data?: unknown) =>
+    request<T>(path, { method: "PUT", body: data ? JSON.stringify(data) : undefined }),
+  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
