@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { OdontogramFinding, Patient } from "@/lib/types";
+import { OdontogramFinding, OdontogramHistoryPage, Patient } from "@/lib/types";
 import { Card, PageHeader } from "@/components/card";
+import { PatientPicker } from "@/components/patient-picker";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ODONTOGRAM_ROWS } from "@/consts/odontogram-rows";
 import {
   ToothSurface,
@@ -14,10 +16,14 @@ import {
 import ToothRow from "@/components/odontogram/tooth-row";
 import ToothSurfaceModal from "@/components/odontogram/tooth-surface-modal";
 
+const HISTORY_PAGE_SIZE = 5;
+
 export default function OdontogramPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [patientId, setPatientId] = useState("");
-  const [findings, setFindings] = useState<OdontogramFinding[]>([]);
+  const [historyData, setHistoryData] = useState<OdontogramFinding[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyPage, setHistoryPage] = useState(1);
   const [toothSurfaces, setToothSurfaces] = useState<ToothSurfacesState>({});
   const [observations, setObservations] = useState<Record<number, string>>({});
   const [selectedTooth, setSelectedTooth] = useState<number | null>(null);
@@ -34,11 +40,11 @@ export default function OdontogramPage() {
     setPatientId(id);
     setToothSurfaces({});
     setObservations({});
-    setFindings([]);
+    setHistoryData([]);
+    setHistoryTotal(0);
     savedRef.current = {};
     if (!id) return;
     api.get<OdontogramFinding[]>(`/patients/${id}/odontogram`).then((data) => {
-      setFindings(data);
       const surfaces: ToothSurfacesState = {};
       const obs: Record<number, string> = {};
       for (const f of data) {
@@ -50,6 +56,18 @@ export default function OdontogramPage() {
       setToothSurfaces(surfaces);
       setObservations(obs);
     });
+    loadHistory(id, 1);
+  }
+
+  function loadHistory(id: string, page: number) {
+    setHistoryPage(page);
+    if (!id) return;
+    api
+      .get<OdontogramHistoryPage>(`/patients/${id}/odontogram/history?page=${page}&pageSize=${HISTORY_PAGE_SIZE}`)
+      .then((res) => {
+        setHistoryData(res.data);
+        setHistoryTotal(res.total);
+      });
   }
 
   function toggleSurface(surface: ToothSurface) {
@@ -102,18 +120,9 @@ export default function OdontogramPage() {
 
       <Card className="mb-6">
         <label className="block text-sm font-medium text-text mb-1">Paciente</label>
-        <select
-          className="w-full max-w-sm rounded-lg border border-border px-3 py-2 text-sm"
-          value={patientId}
-          onChange={(e) => load(e.target.value)}
-        >
-          <option value="">Seleccioná un paciente...</option>
-          {patients.map((p) => (
-            <option key={p.patient_id} value={p.patient_id}>
-              {p.names} {p.paternal_surname}
-            </option>
-          ))}
-        </select>
+        <div className="max-w-sm">
+          <PatientPicker patients={patients} value={patientId} onChange={load} idKey="patient_id" />
+        </div>
       </Card>
 
       {patientId && (
@@ -179,15 +188,15 @@ export default function OdontogramPage() {
                 </tr>
               </thead>
               <tbody>
-                {findings.length === 0 && (
+                {historyData.length === 0 && (
                   <tr>
                     <td className="px-4 py-3 text-text-muted" colSpan={4}>
                       Sin hallazgos registrados.
                     </td>
                   </tr>
                 )}
-                {[...findings].reverse().map((f, i) => (
-                  <tr key={i} className="border-t border-border">
+                {historyData.map((f, i) => (
+                  <tr key={i} className="border-t border-border hover:bg-surface-muted/50 transition-colors">
                     <td className="px-4 py-3">{f.code} — {f.name}</td>
                     <td className="px-4 py-3">{f.area_selected || "—"}</td>
                     <td className="px-4 py-3">{f.observation || "—"}</td>
@@ -198,6 +207,32 @@ export default function OdontogramPage() {
                 ))}
               </tbody>
             </table>
+
+            {historyTotal > HISTORY_PAGE_SIZE && (
+              <div className="flex items-center justify-between px-4 py-3 border-t border-border text-xs text-text-muted">
+                <span>
+                  Página {historyPage} de {Math.ceil(historyTotal / HISTORY_PAGE_SIZE)} · {historyTotal} hallazgos
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={historyPage <= 1}
+                    onClick={() => loadHistory(patientId, historyPage - 1)}
+                    className="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 disabled:opacity-40"
+                  >
+                    <ChevronLeft size={14} /> Anterior
+                  </button>
+                  <button
+                    type="button"
+                    disabled={historyPage >= Math.ceil(historyTotal / HISTORY_PAGE_SIZE)}
+                    onClick={() => loadHistory(patientId, historyPage + 1)}
+                    className="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 disabled:opacity-40"
+                  >
+                    Siguiente <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
           </Card>
         </>
       )}

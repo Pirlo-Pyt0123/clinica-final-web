@@ -4,6 +4,12 @@ export interface Patient {
   names: string;
   paternal_surname: string;
   maternal_surname: string;
+  ci: string | null;
+  phone: string | null;
+  sex: "M" | "F";
+  status: number;
+  address: string | null;
+  birth_date: string | null;
 }
 
 export interface PharmacyProduct {
@@ -69,4 +75,60 @@ export interface OdontogramFinding {
   area_selected: string | null;
   observation: string | null;
   created_at: string;
+}
+
+export interface OdontogramHistoryPage {
+  data: OdontogramFinding[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface PaymentMethod {
+  id: string;
+  name: string;
+}
+
+export interface StaffUser {
+  id: string;
+  ci: string;
+  names: string;
+  paternal_surname: string;
+  maternal_surname: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  status: number;
+  role: "admin" | "doctor" | "front_desk";
+}
+
+export interface Procedure {
+  id: string;
+  category: string;
+  name: string;
+  description: string | null;
+  price: number;
+  billing_type: "UNIT" | "SESSION" | "PIECE" | "TREATMENT";
+  status: number;
+}
+
+export interface Charge {
+  id: string;
+  category: string;
+  procedure_name: string;
+  price_original: number;
+  discount: number;
+  price_base: number;
+  observation: string | null;
+  created_at: string;
+}
+
+export interface Payment {
+  id: string;
+  payment_method: string;
+  amount: number;
+  payment_type: "advance" | "partial" | "final";
+  status: "valid" | "voided";
+  voided_reason: string | null;
+  paid_at: string;
 }
