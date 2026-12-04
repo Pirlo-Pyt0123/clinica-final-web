@@ -31,3 +31,11 @@ export function areaStringToSurfaces(areaSelected: string | null | undefined): T
     .filter((n) => AREA_TO_SURFACE[n] !== undefined)
     .map((n) => AREA_TO_SURFACE[n]);
 }
+
+export const SURFACE_LABEL: Record<ToothSurface, string> = {
+  top: "Superior",
+  right: "Derecha",
+  bottom: "Inferior",
+  left: "Izquierda",
+  center: "Centro",
+};

@@ -3,133 +3,158 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Appointment, Doctor, Patient } from "@/lib/types";
-import { Card, PageHeader, Badge } from "@/components/card";
+import { APPOINTMENT_STATUS, errorText, formatDate, formatTime, fullName } from "@/lib/format";
+import { Badge, Button, Card, CardTitle, EmptyRow, Field, Message, PageHeader, RowButton, Table, inputClass } from "@/components/card";
+import Dialog from "@/components/dialog";
 
-const STATUS_TONE: Record<string, "success" | "danger" | "warning" | "neutral"> = {
-  confirmed: "neutral",
-  attended: "success",
-  canceled: "danger",
-  unattended: "danger",
-  pending: "warning",
-  process: "warning",
-};
+const EMPTY = { treatmentRecordId: "", doctorId: "", apptDate: "", start: "", end: "", observation: "" };
 
 export default function AppointmentsPage() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const [form, setForm] = useState({
-    treatmentRecordId: "",
-    doctorId: "",
-    apptDate: "",
-    startTime: "",
-    endTime: "",
-    observation: "",
-  });
+  const [success, setSuccess] = useState<string | null>(null);
+  const [form, setForm] = useState(EMPTY);
+  const [canceling, setCanceling] = useState<Appointment | null>(null);
+  const [reason, setReason] = useState("");
 
   function load() {
-    api.get<Appointment[]>("/appointments").then(setAppointments);
-    api.get<Doctor[]>("/appointments/doctors").then(setDoctors);
-    api.get<Patient[]>("/patients").then(setPatients);
+    Promise.all([
+      api.get<Appointment[]>("/appointments").then(setAppointments),
+      api.get<Doctor[]>("/appointments/doctors").then(setDoctors),
+      api.get<Patient[]>("/patients").then(setPatients),
+    ])
+      .catch((err) => setError(errorText(err, "No se pudo cargar la agenda.")))
+      .finally(() => setLoading(false));
   }
 
   useEffect(load, []);
 
+  const set = (key: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm({ ...form, [key]: e.target.value });
+
   async function handleSchedule(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setSuccess(null);
+    if (form.end <= form.start) {
+      setError("La hora de fin debe ser posterior a la de inicio.");
+      return;
+    }
     try {
-      await api.post("/appointments", form);
-      setForm({ ...form, apptDate: "", startTime: "", endTime: "", observation: "" });
+      const { start, end, ...rest } = form;
+      await api.post("/appointments", {
+        ...rest,
+        startTime: `${form.apptDate} ${start}`,
+        endTime: `${form.apptDate} ${end}`,
+      });
+      setForm({ ...form, apptDate: "", start: "", end: "", observation: "" });
+      setSuccess("Cita agendada.");
       load();
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err, "No se pudo agendar. Revisa que el doctor no tenga otra cita en ese horario."));
     }
   }
 
-  async function cancel(id: string) {
-    const reason = window.prompt("Motivo de la cancelación:");
-    if (!reason) return;
+  async function handleCancel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canceling) return;
+    setError(null);
+    setSuccess(null);
     try {
-      await api.post(`/appointments/${id}/cancel`, { reason });
+      await api.post(`/appointments/${canceling.id}/cancel`, { reason });
+      setSuccess("Cita cancelada.");
       load();
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err, "No se pudo cancelar la cita."));
     }
+    setCanceling(null);
   }
 
   return (
     <div>
-      <PageHeader title="Citas" subtitle="Agenda — PKG_APPOINTMENTS valida cruces de horario en Oracle." />
-      {error && <p className="mb-4 text-sm text-danger">{error}</p>}
+      <PageHeader title="Citas" subtitle="Un doctor no puede tener dos citas en el mismo horario." />
+      <Message tone="error">{error}</Message>
+      <Message tone="success">{success}</Message>
 
-      <Card className="mb-6">
-        <h2 className="text-sm font-semibold text-text mb-3">Agendar nueva cita</h2>
-        <form onSubmit={handleSchedule} className="grid grid-cols-2 md:grid-cols-6 gap-3">
-          <select className="rounded-lg border border-border px-3 py-2 text-sm col-span-2" required
-            value={form.treatmentRecordId} onChange={(e) => setForm({ ...form, treatmentRecordId: e.target.value })}>
-            <option value="">Paciente...</option>
-            {patients.map((p) => (
-              <option key={p.patient_id} value={p.treatment_record_id}>
-                {p.names} {p.paternal_surname}
-              </option>
-            ))}
-          </select>
-          <select className="rounded-lg border border-border px-3 py-2 text-sm col-span-2" required
-            value={form.doctorId} onChange={(e) => setForm({ ...form, doctorId: e.target.value })}>
-            <option value="">Doctor...</option>
-            {doctors.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.names} {d.paternal_surname}
-              </option>
-            ))}
-          </select>
-          <input type="date" className="rounded-lg border border-border px-3 py-2 text-sm" required
-            value={form.apptDate} onChange={(e) => setForm({ ...form, apptDate: e.target.value })} />
-          <input placeholder="hora inicio (YYYY-MM-DD HH:mm)" className="rounded-lg border border-border px-3 py-2 text-sm" required
-            value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
-          <input placeholder="hora fin (YYYY-MM-DD HH:mm)" className="rounded-lg border border-border px-3 py-2 text-sm" required
-            value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
-          <input placeholder="observación" className="rounded-lg border border-border px-3 py-2 text-sm"
-            value={form.observation} onChange={(e) => setForm({ ...form, observation: e.target.value })} />
-          <button type="submit" className="rounded-lg bg-primary text-primary-foreground text-sm font-medium px-4 py-2 hover:bg-primary-dark transition-colors">
-            Agendar
-          </button>
-        </form>
-      </Card>
-
-      <Card className="p-0 overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-surface-muted text-text-muted text-left">
-            <tr>
-              <th className="px-4 py-3">Paciente</th>
-              <th className="px-4 py-3">Doctor</th>
-              <th className="px-4 py-3">Horario</th>
-              <th className="px-4 py-3">Estado</th>
-              <th className="px-4 py-3"></th>
-            </tr>
-          </thead>
-          <tbody>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <Card>
+          <div className="p-5"><CardTitle>Agenda</CardTitle></div>
+          <Table head={["Fecha", "Paciente", "Doctor", "Estado", "Acciones"]}>
+            {loading && <EmptyRow colSpan={5}>Cargando citas…</EmptyRow>}
+            {!loading && appointments.length === 0 && <EmptyRow colSpan={5}>No hay citas agendadas.</EmptyRow>}
             {appointments.map((a) => (
-              <tr key={a.id} className="border-t border-border">
-                <td className="px-4 py-3">{a.patient_names} {a.patient_surname}</td>
-                <td className="px-4 py-3">{a.doctor_names} {a.doctor_surname}</td>
-                <td className="px-4 py-3 text-xs text-text-muted">
-                  {new Date(a.start_time).toLocaleString()} – {new Date(a.end_time).toLocaleTimeString()}
+              <tr key={a.id}>
+                <td className="whitespace-nowrap tabular-nums">
+                  <span className="block font-medium">{formatDate(a.start_time)}</span>
+                  <span className="text-sm text-text-muted">{formatTime(a.start_time)} a {formatTime(a.end_time)}</span>
                 </td>
-                <td className="px-4 py-3"><Badge tone={STATUS_TONE[a.status] || "neutral"}>{a.status}</Badge></td>
-                <td className="px-4 py-3">
+                <td className="font-medium">{a.patient_names} {a.patient_surname}</td>
+                <td>{a.doctor_names} {a.doctor_surname}</td>
+                <td><Badge tone={APPOINTMENT_STATUS[a.status]?.tone}>{APPOINTMENT_STATUS[a.status]?.label ?? a.status}</Badge></td>
+                <td className="text-right">
                   {a.status !== "canceled" && (
-                    <button onClick={() => cancel(a.id)} className="text-xs text-danger font-medium">Cancelar</button>
+                    <RowButton danger onClick={() => { setReason(""); setCanceling(a); }}>Cancelar</RowButton>
                   )}
                 </td>
               </tr>
             ))}
-          </tbody>
-        </table>
-      </Card>
+          </Table>
+        </Card>
+
+        <Card className="p-5">
+          <CardTitle>Nueva cita</CardTitle>
+          <form onSubmit={handleSchedule} className="mt-4 grid gap-4">
+            <Field label="Paciente">
+              <select className={inputClass} required value={form.treatmentRecordId} onChange={set("treatmentRecordId")}>
+                <option value="">Selecciona un paciente</option>
+                {patients.map((p) => <option key={p.patient_id} value={p.treatment_record_id}>{fullName(p)}</option>)}
+              </select>
+            </Field>
+            <Field label="Doctor">
+              <select className={inputClass} required value={form.doctorId} onChange={set("doctorId")}>
+                <option value="">Selecciona un doctor</option>
+                {doctors.map((d) => <option key={d.id} value={d.id}>{fullName(d)}</option>)}
+              </select>
+            </Field>
+            <Field label="Fecha">
+              <input type="date" className={inputClass} required value={form.apptDate} onChange={set("apptDate")} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Inicio">
+                <input type="time" className={inputClass} required value={form.start} onChange={set("start")} />
+              </Field>
+              <Field label="Fin">
+                <input type="time" className={inputClass} required value={form.end} onChange={set("end")} />
+              </Field>
+            </div>
+            <Field label="Observación (opcional)">
+              <input className={inputClass} value={form.observation} onChange={set("observation")} />
+            </Field>
+            <Button type="submit">Agendar cita</Button>
+          </form>
+        </Card>
+      </div>
+
+      {canceling && (
+        <Dialog
+          title="Cancelar cita"
+          description={`${canceling.patient_names} ${canceling.patient_surname}, ${formatDate(canceling.start_time)} a las ${formatTime(canceling.start_time)}`}
+          onClose={() => setCanceling(null)}
+        >
+          <form onSubmit={handleCancel}>
+            <Field label="Motivo">
+              <input className={inputClass} required value={reason} onChange={(e) => setReason(e.target.value)} />
+            </Field>
+            <div className="mt-6 flex justify-end gap-3">
+              <Button variant="secondary" onClick={() => setCanceling(null)}>Volver</Button>
+              <Button variant="danger" type="submit">Cancelar cita</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 }

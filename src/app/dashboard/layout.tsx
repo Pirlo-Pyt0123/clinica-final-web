@@ -2,9 +2,11 @@ import Sidebar from "@/components/sidebar";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen bg-bg">
+    <div className="min-h-screen bg-bg lg:flex">
       <Sidebar />
-      <main className="flex-1 ml-72 mr-4 my-4 p-6">{children}</main>
+      <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-10 lg:py-10">
+        <div className="mx-auto max-w-6xl">{children}</div>
+      </main>
     </div>
   );
 }

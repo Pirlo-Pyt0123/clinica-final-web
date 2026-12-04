@@ -1,31 +1,33 @@
 @import "tailwindcss";
+@import "@fontsource-variable/figtree";
 
 :root {
-  /* Same brand palette as DentArt, so the new screens look consistent. */
+  /* Identidad visual de la clínica: cambia estos tres tonos para cambiar la marca.
+     El nombre está en src/consts/brand.ts. */
   --primary: #00788a;
-  --primary-light: #0097a7;
+  --primary-light: #e3f1f3;
   --primary-dark: #005566;
   --primary-foreground: #ffffff;
 
-  --bg: #f9fafb;
+  --bg: #f6f8f8;
   --surface: #ffffff;
-  --surface-muted: #f3f4f6;
+  --surface-muted: #eff3f3;
 
-  --text: #0f172a;
-  --text-muted: #64748b;
-  --text-soft: #94a3b8;
+  --text: #14252a;
+  --text-muted: #4d5f65;
+  --text-soft: #6b7c82;
 
-  --border: #e5e7eb;
-  --border-hover: #cbd5e1;
+  --border: #dbe3e4;
+  --border-hover: #a9b9bc;
   --border-on-primary: rgba(255, 255, 255, 0.15);
 
-  --success: #16a34a;
+  --success: #166534;
   --success-bg: #dcfce7;
 
-  --warning: #d97706;
+  --warning: #8a4b08;
   --warning-bg: #fef3c7;
 
-  --danger: #dc2626;
+  --danger: #b42318;
   --danger-bg: #fee2e2;
 
   --info: #2563eb;
@@ -33,6 +35,8 @@
 }
 
 @theme inline {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+
   --color-primary: var(--primary);
   --color-primary-light: var(--primary-light);
   --color-primary-dark: var(--primary-dark);
@@ -66,4 +70,20 @@
 body {
   background: var(--bg);
   color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { BRAND } from "@/consts/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ClinicaFinalBD",
-  description: "Oracle PL/SQL demo app for the Clínica Dental case study",
+  title: `${BRAND.name}: gestión de clínica dental`,
+  description: "Pacientes, citas, odontogramas, recetas, certificados y farmacia de la clínica.",
 };
 
 export default function RootLayout({

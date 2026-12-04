@@ -1,113 +1,131 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { Certificate, Patient } from "@/lib/types";
-import { Card, PageHeader, Badge } from "@/components/card";
+import { DOCUMENT_STATUS, errorText, formatDate } from "@/lib/format";
+import { Badge, Button, Card, CardTitle, EmptyRow, Field, Message, PageHeader, RowButton, Table, inputClass } from "@/components/card";
+import Dialog from "@/components/dialog";
+import PatientPicker from "@/components/patient-picker";
 
-export default function CertificatesPage() {
+const EMPTY = { certificateType: "", content: "" };
+
+function Certificates() {
+  const initialPatient = useSearchParams().get("patient") ?? "";
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [treatmentRecordId, setTreatmentRecordId] = useState("");
+  const [patientId, setPatientId] = useState(initialPatient);
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [form, setForm] = useState(EMPTY);
+  const [voiding, setVoiding] = useState<Certificate | null>(null);
 
-  const [form, setForm] = useState({ certificateType: "", content: "" });
+  const recordId = patients.find((p) => p.patient_id === patientId)?.treatment_record_id ?? "";
+  const loadCertificates = (id: string) => api.get<Certificate[]>(`/treatment-records/${id}/certificates`).then(setCertificates);
 
   useEffect(() => {
-    api.get<Patient[]>("/patients").then(setPatients);
+    api.get<Patient[]>("/patients").then(setPatients).catch((err) => setError(errorText(err, "No se pudieron cargar los pacientes.")));
   }, []);
 
-  function load(trId: string) {
-    setTreatmentRecordId(trId);
-    if (!trId) return setCertificates([]);
-    api.get<Certificate[]>(`/treatment-records/${trId}/certificates`).then(setCertificates);
-  }
+  useEffect(() => {
+    if (!recordId) return;
+    loadCertificates(recordId).catch((err) => setError(errorText(err, "No se pudieron cargar los certificados.")));
+  }, [recordId]);
 
-  async function handleIssue(e: React.FormEvent) {
-    e.preventDefault();
+  function selectPatient(id: string) {
+    setCertificates([]);
     setError(null);
+    setSuccess(null);
+    setPatientId(id);
+  }
+
+  async function run(action: () => Promise<unknown>, done: string, failed: string) {
+    setError(null);
+    setSuccess(null);
     try {
-      await api.post("/certificates", { treatmentRecordId, ...form });
-      setForm({ certificateType: "", content: "" });
-      load(treatmentRecordId);
+      await action();
+      setSuccess(done);
+      await loadCertificates(recordId);
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err, failed));
     }
   }
 
-  async function handleVoid(id: string) {
-    try {
-      await api.post(`/certificates/${id}/void`);
-      load(treatmentRecordId);
-    } catch (err) {
-      setError((err as Error).message);
-    }
+  function handleIssue(e: React.FormEvent) {
+    e.preventDefault();
+    run(
+      async () => {
+        await api.post("/certificates", { treatmentRecordId: recordId, ...form });
+        setForm(EMPTY);
+      },
+      "Certificado emitido.",
+      "No se pudo emitir el certificado.",
+    );
+  }
+
+  function handleVoid() {
+    const target = voiding;
+    setVoiding(null);
+    if (target) run(() => api.post(`/certificates/${target.id}/void`), "Certificado anulado.", "No se pudo anular el certificado.");
   }
 
   return (
     <div>
-      <PageHeader title="Certificados" subtitle="Emisión y anulación — PKG_BILLING." />
+      <PageHeader title="Certificados" subtitle="Emite certificados para un paciente y anula los que ya no valen." />
+      <PatientPicker patients={patients} value={patientId} onChange={selectPatient} />
+      <Message tone="error">{error}</Message>
+      <Message tone="success">{success}</Message>
 
-      <Card className="mb-6">
-        <label className="block text-sm font-medium text-text mb-1">Paciente</label>
-        <select className="w-full max-w-sm rounded-lg border border-border px-3 py-2 text-sm"
-          value={treatmentRecordId} onChange={(e) => load(e.target.value)}>
-          <option value="">Seleccioná un paciente...</option>
-          {patients.map((p) => (
-            <option key={p.patient_id} value={p.treatment_record_id}>
-              {p.names} {p.paternal_surname}
-            </option>
-          ))}
-        </select>
-      </Card>
+      {recordId && (
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Card>
+            <div className="p-5"><CardTitle>Certificados del paciente</CardTitle></div>
+            <Table head={["Tipo", "Contenido", "Estado", "Acciones"]}>
+              {certificates.length === 0 && <EmptyRow colSpan={4}>Este paciente no tiene certificados.</EmptyRow>}
+              {certificates.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <span className="block font-medium">{c.certificate_type}</span>
+                    <span className="whitespace-nowrap text-sm text-text-muted">{formatDate(c.issued_at)}</span>
+                  </td>
+                  <td className="min-w-56">{c.content}</td>
+                  <td><Badge tone={DOCUMENT_STATUS[c.status].tone}>{DOCUMENT_STATUS[c.status].label}</Badge></td>
+                  <td className="text-right">
+                    {c.status === "ISSUED" && <RowButton danger onClick={() => setVoiding(c)}>Anular</RowButton>}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </Card>
 
-      {treatmentRecordId && (
-        <>
-          {error && <p className="mb-4 text-sm text-danger">{error}</p>}
-
-          <Card className="mb-6">
-            <h2 className="text-sm font-semibold text-text mb-3">Nuevo certificado</h2>
-            <form onSubmit={handleIssue} className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <input placeholder="Tipo (ej: Asistencia)" className="rounded-lg border border-border px-3 py-2 text-sm" required
-                value={form.certificateType} onChange={(e) => setForm({ ...form, certificateType: e.target.value })} />
-              <input placeholder="Contenido" className="rounded-lg border border-border px-3 py-2 text-sm col-span-2" required
-                value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
-              <button type="submit" className="rounded-lg bg-primary text-primary-foreground text-sm font-medium px-4 py-2 hover:bg-primary-dark transition-colors">
-                Emitir
-              </button>
+          <Card className="p-5">
+            <CardTitle>Nuevo certificado</CardTitle>
+            <form onSubmit={handleIssue} className="mt-4 grid gap-4">
+              <Field label="Tipo" hint="Por ejemplo: asistencia, reposo">
+                <input className={inputClass} required value={form.certificateType} onChange={(e) => setForm({ ...form, certificateType: e.target.value })} />
+              </Field>
+              <Field label="Contenido">
+                <textarea rows={6} className={`${inputClass} h-auto py-2`} required value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+              </Field>
+              <Button type="submit">Emitir certificado</Button>
             </form>
           </Card>
+        </div>
+      )}
 
-          <Card className="p-0 overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="bg-surface-muted text-text-muted text-left">
-                <tr>
-                  <th className="px-4 py-3">Tipo</th>
-                  <th className="px-4 py-3">Contenido</th>
-                  <th className="px-4 py-3">Estado</th>
-                  <th className="px-4 py-3"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {certificates.map((c) => (
-                  <tr key={c.id} className="border-t border-border">
-                    <td className="px-4 py-3">{c.certificate_type}</td>
-                    <td className="px-4 py-3">{c.content}</td>
-                    <td className="px-4 py-3">
-                      <Badge tone={c.status === "ISSUED" ? "success" : "danger"}>{c.status}</Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      {c.status === "ISSUED" && (
-                        <button onClick={() => handleVoid(c.id)} className="text-xs text-danger font-medium">Anular</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-        </>
+      {voiding && (
+        <Dialog title="Anular certificado" description={`${voiding.certificate_type}, emitido el ${formatDate(voiding.issued_at)}. No se puede deshacer.`} onClose={() => setVoiding(null)}>
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" onClick={() => setVoiding(null)}>Volver</Button>
+            <Button variant="danger" onClick={handleVoid}>Anular certificado</Button>
+          </div>
+        </Dialog>
       )}
     </div>
   );
+}
+
+export default function CertificatesPage() {
+  return <Suspense><Certificates /></Suspense>;
 }

@@ -1,11 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { OdontogramFinding, Patient } from "@/lib/types";
-import { Card, PageHeader } from "@/components/card";
+import { errorText, formatDate } from "@/lib/format";
+import { Card, CardTitle, EmptyRow, Message, PageHeader, Table } from "@/components/card";
+import PatientPicker from "@/components/patient-picker";
 import { ODONTOGRAM_ROWS } from "@/consts/odontogram-rows";
+import { toothName } from "@/consts/tooth-names";
 import {
+  SURFACE_LABEL,
   ToothSurface,
   ToothSurfacesState,
   areaStringToSurfaces,
@@ -14,203 +19,142 @@ import {
 import ToothRow from "@/components/odontogram/tooth-row";
 import ToothSurfaceModal from "@/components/odontogram/tooth-surface-modal";
 
-export default function OdontogramPage() {
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [patientId, setPatientId] = useState("");
-  const [findings, setFindings] = useState<OdontogramFinding[]>([]);
-  const [toothSurfaces, setToothSurfaces] = useState<ToothSurfacesState>({});
-  const [observations, setObservations] = useState<Record<number, string>>({});
-  const [selectedTooth, setSelectedTooth] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+interface Draft {
+  tooth: number;
+  surfaces: ToothSurface[];
+  observation: string;
+}
 
-  // last-persisted state per tooth, so we only hit the API when something actually changed.
-  const savedRef = useRef<Record<number, string>>({});
+function Odontogram() {
+  const initialPatient = useSearchParams().get("patient") ?? "";
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [patientId, setPatientId] = useState(initialPatient);
+  const [findings, setFindings] = useState<OdontogramFinding[]>([]);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Findings arrive oldest first, so the last one per tooth is its current state.
+  const latest: Record<number, OdontogramFinding> = {};
+  for (const f of findings) latest[Number(f.code)] = f;
+  const toothSurfaces: ToothSurfacesState = {};
+  for (const [code, f] of Object.entries(latest)) toothSurfaces[Number(code)] = areaStringToSurfaces(f.area_selected);
+
+  const loadFindings = (id: string) => api.get<OdontogramFinding[]>(`/patients/${id}/odontogram`).then(setFindings);
 
   useEffect(() => {
-    api.get<Patient[]>("/patients").then(setPatients);
+    api.get<Patient[]>("/patients").then(setPatients).catch((err) => setError(errorText(err, "No se pudieron cargar los pacientes.")));
   }, []);
 
-  function load(id: string) {
-    setPatientId(id);
-    setToothSurfaces({});
-    setObservations({});
+  useEffect(() => {
+    if (!patientId) return;
+    loadFindings(patientId).catch((err) => setError(errorText(err, "No se pudo cargar el odontograma.")));
+  }, [patientId]);
+
+  function selectPatient(id: string) {
     setFindings([]);
-    savedRef.current = {};
-    if (!id) return;
-    api.get<OdontogramFinding[]>(`/patients/${id}/odontogram`).then((data) => {
-      setFindings(data);
-      const surfaces: ToothSurfacesState = {};
-      const obs: Record<number, string> = {};
-      for (const f of data) {
-        const number = Number(f.code);
-        surfaces[number] = areaStringToSurfaces(f.area_selected);
-        obs[number] = f.observation ?? "";
-        savedRef.current[number] = `${f.area_selected ?? ""}|${f.observation ?? ""}`;
-      }
-      setToothSurfaces(surfaces);
-      setObservations(obs);
-    });
+    setError(null);
+    setSuccess(null);
+    setPatientId(id);
   }
 
-  function toggleSurface(surface: ToothSurface) {
-    if (!selectedTooth) return;
-    const current = toothSurfaces[selectedTooth] ?? [];
-    const exists = current.includes(surface);
-    setToothSurfaces({
-      ...toothSurfaces,
-      [selectedTooth]: exists ? current.filter((s) => s !== surface) : [...current, surface],
-    });
+  function openTooth(tooth: number) {
+    setDraft({ tooth, surfaces: toothSurfaces[tooth] ?? [], observation: latest[tooth]?.observation ?? "" });
   }
 
-  function setSelectedToothSurfaces(surfaces: ToothSurface[]) {
-    if (!selectedTooth) return;
-    setToothSurfaces({ ...toothSurfaces, [selectedTooth]: surfaces });
-  }
-
-  function setSelectedToothObservation(observation: string) {
-    if (!selectedTooth) return;
-    setObservations({ ...observations, [selectedTooth]: observation });
-  }
-
-  async function closeModal() {
-    const tooth = selectedTooth;
-    setSelectedTooth(null);
-    if (!tooth) return;
-
-    const areaSelected = surfacesToAreaString(toothSurfaces[tooth] ?? []);
-    const observation = observations[tooth] ?? "";
-    const key = `${areaSelected}|${observation}`;
-    if (savedRef.current[tooth] === key) return;
+  async function save() {
+    if (!draft) return;
+    const { tooth, surfaces, observation } = draft;
+    const areaSelected = surfacesToAreaString(surfaces);
+    const saved = latest[tooth];
+    setDraft(null);
+    // Only hit the API when something actually changed.
+    if (areaSelected === (saved?.area_selected ?? "") && observation === (saved?.observation ?? "")) return;
 
     setError(null);
+    setSuccess(null);
     try {
       await api.post(`/patients/${patientId}/odontogram/findings`, {
         toothCode: String(tooth),
         areaSelected,
         observation: observation || undefined,
       });
-      savedRef.current[tooth] = key;
-      load(patientId);
+      setSuccess(`Hallazgo guardado en la pieza ${tooth}.`);
+      await loadFindings(patientId);
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err, `No se pudo guardar el hallazgo de la pieza ${tooth}.`));
     }
   }
 
+  const row = (left: number[], right: number[]) => (
+    <ToothRow left={left} right={right} onSelect={openTooth} selected={toothSurfaces} />
+  );
+
   return (
     <div>
-      <PageHeader title="Odontograma" subtitle="Hallazgos por diente y zona — PKG_ODONTOGRAM." />
-
-      <Card className="mb-6">
-        <label className="block text-sm font-medium text-text mb-1">Paciente</label>
-        <select
-          className="w-full max-w-sm rounded-lg border border-border px-3 py-2 text-sm"
-          value={patientId}
-          onChange={(e) => load(e.target.value)}
-        >
-          <option value="">Seleccioná un paciente...</option>
-          {patients.map((p) => (
-            <option key={p.patient_id} value={p.patient_id}>
-              {p.names} {p.paternal_surname}
-            </option>
-          ))}
-        </select>
-      </Card>
+      <PageHeader title="Odontograma" subtitle="Elige una pieza para marcar las zonas afectadas y anotar el hallazgo." />
+      <PatientPicker patients={patients} value={patientId} onChange={selectPatient} />
+      <Message tone="error">{error}</Message>
+      <Message tone="success">{success}</Message>
 
       {patientId && (
         <>
-          {error && <p className="mb-4 text-sm text-danger">{error}</p>}
-
-          <Card className="mb-6">
-            <h4 className="mb-6 font-bold text-text">Arcada superior</h4>
-
-            <div className="relative">
-              <div className="absolute left-1/2 top-0 hidden h-full w-px -translate-x-1/2 bg-border md:block" />
-
-              <div className="grid gap-7">
-                <ToothRow
-                  left={ODONTOGRAM_ROWS.upperPermanentRight}
-                  right={ODONTOGRAM_ROWS.upperPermanentLeft}
-                  onSelect={setSelectedTooth}
-                  selected={toothSurfaces}
-                />
-                <ToothRow
-                  left={ODONTOGRAM_ROWS.upperTemporaryRight}
-                  right={ODONTOGRAM_ROWS.upperTemporaryLeft}
-                  compact
-                  onSelect={setSelectedTooth}
-                  selected={toothSurfaces}
-                />
-
-                <div className="relative flex items-center justify-between border-t border-dashed border-text-soft pt-4 text-xs text-text-muted">
-                  <span>Derecha</span>
-                  <span>Izquierda</span>
-                </div>
-
-                <ToothRow
-                  left={ODONTOGRAM_ROWS.lowerTemporaryRight}
-                  right={ODONTOGRAM_ROWS.lowerTemporaryLeft}
-                  compact
-                  onSelect={setSelectedTooth}
-                  selected={toothSurfaces}
-                />
-                <ToothRow
-                  left={ODONTOGRAM_ROWS.lowerPermanentRight}
-                  right={ODONTOGRAM_ROWS.lowerPermanentLeft}
-                  onSelect={setSelectedTooth}
-                  selected={toothSurfaces}
-                />
+          <Card className="mb-6 overflow-x-auto p-5">
+            <div className="relative min-w-[760px]">
+              <div aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-border" />
+              <div className="mb-3 flex justify-between text-sm text-text-muted">
+                <span>Derecha del paciente</span>
+                <span>Izquierda del paciente</span>
+              </div>
+              <div className="grid gap-3">
+                <h2 className="text-base font-semibold">Arcada superior</h2>
+                {row(ODONTOGRAM_ROWS.upperPermanentRight, ODONTOGRAM_ROWS.upperPermanentLeft)}
+                {row(ODONTOGRAM_ROWS.upperTemporaryRight, ODONTOGRAM_ROWS.upperTemporaryLeft)}
+                <h2 className="mt-2 border-t border-border pt-5 text-base font-semibold">Arcada inferior</h2>
+                {row(ODONTOGRAM_ROWS.lowerTemporaryRight, ODONTOGRAM_ROWS.lowerTemporaryLeft)}
+                {row(ODONTOGRAM_ROWS.lowerPermanentRight, ODONTOGRAM_ROWS.lowerPermanentLeft)}
               </div>
             </div>
-
-            <h4 className="mt-6 font-bold text-text">Arcada inferior</h4>
           </Card>
 
-          <Card className="p-0 overflow-hidden">
-            <div className="px-4 pt-4">
-              <h2 className="text-sm font-semibold text-text">Historial de hallazgos</h2>
-            </div>
-            <table className="w-full text-sm mt-3">
-              <thead className="bg-surface-muted text-text-muted text-left">
-                <tr>
-                  <th className="px-4 py-3">Diente</th>
-                  <th className="px-4 py-3">Áreas</th>
-                  <th className="px-4 py-3">Observación</th>
-                  <th className="px-4 py-3">Fecha</th>
+          <Card>
+            <div className="p-5"><CardTitle>Historial de hallazgos</CardTitle></div>
+            <Table head={["Pieza", "Zonas", "Observación", "Fecha"]}>
+              {findings.length === 0 && <EmptyRow colSpan={4}>Este paciente no tiene hallazgos registrados.</EmptyRow>}
+              {[...findings].reverse().map((f, i) => (
+                <tr key={i}>
+                  <td className="min-w-48">
+                    <span className="block font-medium">Pieza {f.code}</span>
+                    <span className="text-sm text-text-muted">{toothName(f.code)}</span>
+                  </td>
+                  <td>{areaStringToSurfaces(f.area_selected).map((s) => SURFACE_LABEL[s]).join(", ") || "Ninguna"}</td>
+                  <td className="min-w-48">{f.observation || "Sin observación"}</td>
+                  <td className="whitespace-nowrap tabular-nums text-text-muted">{formatDate(f.created_at)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {findings.length === 0 && (
-                  <tr>
-                    <td className="px-4 py-3 text-text-muted" colSpan={4}>
-                      Sin hallazgos registrados.
-                    </td>
-                  </tr>
-                )}
-                {[...findings].reverse().map((f, i) => (
-                  <tr key={i} className="border-t border-border">
-                    <td className="px-4 py-3">{f.code} — {f.name}</td>
-                    <td className="px-4 py-3">{f.area_selected || "—"}</td>
-                    <td className="px-4 py-3">{f.observation || "—"}</td>
-                    <td className="px-4 py-3 text-xs text-text-muted">
-                      {new Date(f.created_at).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </Table>
           </Card>
         </>
       )}
 
-      <ToothSurfaceModal
-        toothNumber={selectedTooth}
-        selectedSurfaces={selectedTooth ? toothSurfaces[selectedTooth] ?? [] : []}
-        observation={selectedTooth ? observations[selectedTooth] ?? "" : ""}
-        onClose={closeModal}
-        onToggleSurface={toggleSurface}
-        onSetSurfaces={setSelectedToothSurfaces}
-        onObservationChange={setSelectedToothObservation}
-      />
+      {draft && (
+        <ToothSurfaceModal
+          toothNumber={draft.tooth}
+          selectedSurfaces={draft.surfaces}
+          observation={draft.observation}
+          onCancel={() => setDraft(null)}
+          onSave={save}
+          onToggleSurface={(s) =>
+            setDraft({ ...draft, surfaces: draft.surfaces.includes(s) ? draft.surfaces.filter((x) => x !== s) : [...draft.surfaces, s] })
+          }
+          onSetSurfaces={(surfaces) => setDraft({ ...draft, surfaces })}
+          onObservationChange={(observation) => setDraft({ ...draft, observation })}
+        />
+      )}
     </div>
   );
+}
+
+export default function OdontogramPage() {
+  return <Suspense><Odontogram /></Suspense>;
 }
