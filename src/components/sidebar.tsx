@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { Pill, FileText, Stethoscope, LogOut, Users, Calendar, Smile, Receipt, UserCog, ClipboardList } from "lucide-react";
+import { Pill, FileText, Stethoscope, LogOut, Users, Calendar, Smile, Receipt, UserCog, ClipboardList, BarChart3 } from "lucide-react";
 import { clearRole, clearToken, getRole, Role } from "@/lib/api";
 import { ROLE_LABEL } from "@/lib/labels";
 
@@ -18,6 +18,7 @@ const items: { label: string; href: string; icon: typeof Users; roles: Role[] }[
   { label: "Recetas", href: "/dashboard/prescriptions", icon: Stethoscope, roles: ["admin", "doctor"] },
   { label: "Certificados", href: "/dashboard/certificates", icon: FileText, roles: ["admin", "doctor"] },
   { label: "Usuarios", href: "/dashboard/users", icon: UserCog, roles: ["admin"] },
+  { label: "Reportes", href: "/dashboard/reports", icon: BarChart3, roles: ["admin"] },
 ];
 
 export default function Sidebar() {
